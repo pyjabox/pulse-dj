@@ -88,10 +88,7 @@ public final class NativeAnalyzer: @unchecked Sendable {
 
     // MARK: decoding and tags
 
-    public static let ffprobePath: String = {
-        for p in ["/opt/homebrew/bin/ffprobe", "/usr/local/bin/ffprobe"] where FileManager.default.isExecutableFile(atPath: p) { return p }
-        return "ffprobe"
-    }()
+    public static var ffprobePath: String { FFmpeg.probePath }
 
     /// Interleaved stereo float32 at 22,050 Hz: `ffmpeg -v error -nostdin -i file -ac 2 -ar 22050 -f f32le pipe:1`
     public static func decodeStereo(_ url: URL, ffmpeg: String = FFmpeg.path) throws -> [Float] {

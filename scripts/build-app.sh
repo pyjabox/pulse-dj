@@ -23,6 +23,7 @@ cp Resources/Credits.rtf "$APP/Contents/Resources/"
 mkdir -p "$APP/Contents/Frameworks"
 cp Vendor/onnxruntime/lib/libonnxruntime.1.31.1.dylib "$APP/Contents/Frameworks/"
 cp Vendor/beat-this/beat-this.onnx "$APP/Contents/Resources/"
+VERSION=1.0.1 # shown in About and the disk image name
 BUILD_NUMBER="$(date +%Y%m%d.%H%M)"
 
 cat > "$APP/Contents/Info.plist" <<PLIST
@@ -37,7 +38,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>CFBundleIconFile</key><string>AppIcon</string>
     <key>CFBundleIconName</key><string>AppIcon</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>1.0</string>
+    <key>CFBundleShortVersionString</key><string>$VERSION</string>
     <key>CFBundleVersion</key><string>$BUILD_NUMBER</string>
     <key>NSHumanReadableCopyright</key><string>Pulse DJ · built on this Mac</string>
     <key>LSMinimumSystemVersion</key><string>15.0</string>

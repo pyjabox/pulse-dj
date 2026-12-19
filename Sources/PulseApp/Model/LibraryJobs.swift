@@ -78,6 +78,7 @@ final class LibraryJobs {
     /// PULSE_JOBS_LOG=1: progress on stderr
     @ObservationIgnored private let logging = ProcessInfo.processInfo.environment["PULSE_JOBS_LOG"] != nil
     @ObservationIgnored private let t0 = Date()
+    @ObservationIgnored private var setupSeen = 0
 
     private func log(_ s: @autoclosure () -> String) {
         let line = s()
@@ -235,6 +236,12 @@ final class LibraryJobs {
 
     /// 10 Hz (AppModel's tick): freezes / resumes the separation with playback
     func tick() {
+        // the setup assistant installed something: what waited for it starts
+        if Setup.shared.revision != setupSeen {
+            setupSeen = Setup.shared.revision
+            if problem == Self.noFFmpeg || problem == "Stem separation isn't set up" { problem = nil }
+            refresh()
+        }
         let hold = app.anyPlaying && !(stemCurrent.map { forced.contains($0) } ?? false)
         let waiting = stemCurrent != nil || !stemsQueued.isEmpty
         if hold != stemsHeld, waiting || !hold {
@@ -243,8 +250,14 @@ final class LibraryJobs {
         }
     }
 
+    static let noFFmpeg = "Audio decoder missing: new tracks wait"
+
     private func startAnalysis() {
         guard !analysing.isEmpty else { return }
+        guard FFmpeg.available else {
+            problem = Self.noFFmpeg
+            return
+        }
         if analysisTask != nil { return } // the loop takes new tracks as it goes
         if Self.webJobRunning("analyze-library.mjs") {
             problem = "Waiting for the web app's analysis job"
@@ -379,7 +392,7 @@ final class LibraryJobs {
     }
 
     private func startStems() {
-        guard stemTask == nil, !stemsQueued.isEmpty else { return }
+        guard stemTask == nil, !stemsQueued.isEmpty, FFmpeg.available else { return }
         guard StemSeparator.isInstalled else {
             problem = "Stem separation isn't set up"
             return
@@ -443,6 +456,7 @@ final class LibraryJobs {
 
     /// MP3s without a measured decoder offset get one in the background (decks then load them at once)
     private func startOffsets(_ files: [LibraryFile]) {
+        guard FFmpeg.available else { return }
         let offsets = app.offsets, root = app.musicRoot
         let todo = files.filter { DecoderOffsetStore.needsCalibration($0) && offsets.offset(for: $0) == nil }
         guard offsetTask == nil, !todo.isEmpty else { return }
@@ -463,26 +477,9 @@ final class LibraryJobs {
 
     // MARK: setup
 
-    /// Installs the stem separation (scripts/setup-stems.sh: Python + demucs-mlx + the model, ≈ 450 MB)
-    func setUpStems() {
-        guard !settingUp else { return }
-        let script = Bundle.main.url(forResource: "setup-stems", withExtension: "sh") ?? Self.sourceFile("scripts/setup-stems.sh")
-        settingUp = true
-        problem = "Setting up stem separation (one time, a few minutes)…"
-        Task.detached { [weak self] in
-            let p = Process()
-            p.executableURL = URL(fileURLWithPath: "/bin/zsh")
-            p.arguments = [script.path]
-            p.standardOutput = FileHandle.nullDevice
-            p.standardError = FileHandle.nullDevice
-            try? p.run()
-            p.waitUntilExit()
-            let ok = p.terminationStatus == 0
-            await MainActor.run {
-                self?.settingUp = false
-                self?.problem = ok ? nil : "Stem separation setup failed (run native/scripts/setup-stems.sh in Terminal)"
-                if ok { self?.refresh() }
-            }
-        }
+    /// The setup assistant (it installs ffmpeg and the stem separation, with their progress)
+    func openSetup() {
+        Setup.shared.check()
+        Setup.shared.shown = true
     }
 }

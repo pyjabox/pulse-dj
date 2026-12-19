@@ -40,10 +40,14 @@ struct TopBar: View {
                 .help(app.jobs.detail)
             }
             if let p = app.jobs.problem {
-                if p == "Stem separation isn't set up" {
-                    Button("SET UP STEMS") { app.jobs.setUpStems() }
+                if p == LibraryJobs.noFFmpeg {
+                    Button("SETUP NEEDED") { app.jobs.openSetup() }
+                        .buttonStyle(PadStyle(color: Theme.amber, active: true, height: 22))
+                        .help("New tracks can't be analysed without the audio decoder (ffmpeg): the setup assistant installs it in one click")
+                } else if p == "Stem separation isn't set up" {
+                    Button("SET UP STEMS") { app.jobs.openSetup() }
                         .buttonStyle(PadStyle(color: Theme.amber, height: 22))
-                        .help("New tracks need stem separation (MLX on the Mac's GPU): installs Python + demucs-mlx and the model, ≈ 450 MB, once")
+                        .help("New tracks need stem separation (MLX on the Mac's GPU): the setup assistant installs it (≈ 450 MB, once)")
                 } else {
                     Tag(text: p, color: Theme.amber).help(app.jobs.detail)
                 }

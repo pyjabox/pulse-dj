@@ -13,7 +13,8 @@ public enum TrackAudioLoader {
         var t = DispatchTime.now()
         var audio = try AudioDecoder.decode(root.appendingPathComponent(file.relPath))
         timing.decodeMs = elapsedMs(t)
-        let offset = try offsets.offsetMeasuringIfNeeded(file, root: root)
+        // measured against ffmpeg's timeline; without ffmpeg (or if measuring fails) the track plays from its own
+        let offset = (try? offsets.offsetMeasuringIfNeeded(file, root: root)) ?? 0
         audio = audio.shifted(byFrames: offset)
         t = DispatchTime.now()
         audio = try AudioResampler.resample(audio, to: rate)

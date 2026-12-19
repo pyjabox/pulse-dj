@@ -231,6 +231,15 @@ transition runs). Picks are saved with the session. With nothing pinned, the pla
 
 ## Extras
 
+- Setup assistant (first launch on a new Mac, Pulse ▸ Setup Assistant…, or SETUP NEEDED / SET UP STEMS in the
+  top bar): music folder; ffmpeg / ffprobe (Homebrew's if present, else downloaded into
+  `~/Library/Application Support/Pulse/bin`: FFmpeg 9.1 static builds, SHA-256 and the publisher's Developer ID
+  checked); stem separation (`scripts/setup-stems.sh`: fetches uv, pinned and checked, which fetches Python 3.12,
+  when the Mac has neither); headphones; the library's analysis progress. No admin password, no Terminal.
+  Without ffmpeg, tracks still play (MP3s on their own timeline) and new ones wait for it. Checked end to end
+  as a Mac without Homebrew's tools (`PULSE_SELFTEST=setup`, `PULSE_IGNORE_SYSTEM_TOOLS=1`, scratch music,
+  tools and stems folders).
+
 - Activity log (Help ▸ Show Activity Log): every action, one line each, in `~/Library/Logs/Pulse/Pulse <date>.log`
   (14 days kept; also in Console.app): decks (load, play, cue, seeks, hot cues, loops, tempo, sync, grid edits,
   gain / EQ / filter / fader, stems), mixer (crossfader, including where a transition leaves it), keys and MIDI

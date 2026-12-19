@@ -133,11 +133,31 @@ extension AudioDecoder {
     }
 }
 
+/// ffmpeg / ffprobe: Homebrew's when installed, else the copies Pulse downloads into its own folder (the setup
+/// assistant). Looked up on each use, so a fresh install is picked up at once.
 public enum FFmpeg {
-    public static let path: String = {
-        for p in ["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg"] where FileManager.default.isExecutableFile(atPath: p) {
-            return p
-        }
-        return "ffmpeg"
-    }()
+    /// Pulse's own tools: `~/Library/Application Support/Pulse/bin` (PULSE_TOOLS_DIR for tests)
+    public static var toolsDir: URL {
+        if let d = ProcessInfo.processInfo.environment["PULSE_TOOLS_DIR"] { return URL(fileURLWithPath: d) }
+        return FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Pulse/bin")
+    }
+
+    /// Developer checks of a Mac without Homebrew's: PULSE_IGNORE_SYSTEM_TOOLS=1
+    static var systemDirs: [String] {
+        ProcessInfo.processInfo.environment["PULSE_IGNORE_SYSTEM_TOOLS"] != nil ? [] : ["/opt/homebrew/bin", "/usr/local/bin"]
+    }
+
+    static func find(_ name: String) -> String? {
+        (systemDirs + [toolsDir.path]).map { "\($0)/\(name)" }.first { FileManager.default.isExecutableFile(atPath: $0) }
+    }
+
+    public static var path: String { find("ffmpeg") ?? "ffmpeg" }
+    public static var probePath: String { find("ffprobe") ?? "ffprobe" }
+    /// Both found
+    public static var available: Bool { find("ffmpeg") != nil && find("ffprobe") != nil }
+    /// "Homebrew" or "Pulse" (nil when missing)
+    public static var source: String? {
+        guard let p = find("ffmpeg") else { return nil }
+        return p.hasPrefix(toolsDir.path) ? "Pulse" : "Homebrew"
+    }
 }

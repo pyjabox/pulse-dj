@@ -137,7 +137,7 @@ final class AppModel {
         await library.load(edits: edits)
         importWebEditsIfPresent()
         let selftest = ProcessInfo.processInfo.environment["PULSE_SELFTEST"]
-        if selftest == nil || selftest == "jobs" || selftest == "newtrack" { jobs.start() }
+        if selftest == nil || selftest == "jobs" || selftest == "newtrack" || selftest == "setup" { jobs.start() }
         if selftest == "session-save" || selftest == "session-restore" {
             await selfTestSession(save: selftest == "session-save")
             return
@@ -152,6 +152,10 @@ final class AppModel {
         }
         if selftest == "preview" {
             await selfTestPreview()
+            return
+        }
+        if selftest == "setup" {
+            await selfTestSetup()
             return
         }
         if selftest == "ending" {
@@ -447,6 +451,65 @@ final class AppModel {
         engine.setHeadphones(mix: 0, volume: 0)
     }
 
+    /// Developer check (PULSE_SELFTEST=setup, with PULSE_IGNORE_SYSTEM_TOOLS=1, an empty PULSE_TOOLS_DIR and a scratch
+    /// PULSE_MUSIC_ROOT): a Mac without ffmpeg. The assistant shows what's missing, an MP3 still loads, ffmpeg is
+    /// installed (download, checksum, signature), then the library gets analysed. PULSE_SELFTEST_HOLD: pauses for
+    /// screenshots (before the install, after the analysis)
+    private func selfTestSetup() async {
+        muteForSelfTest()
+        func log(_ s: String) { FileHandle.standardError.write(("setup: " + s + "\n").data(using: .utf8)!) }
+        let hold = ProcessInfo.processInfo.environment["PULSE_SELFTEST_HOLD"].flatMap(Double.init)
+        let setup = Setup.shared
+        setup.check()
+        setup.shown = true
+        try? await Task.sleep(for: .seconds(2))
+        log("before: ffmpeg \(setup.ffmpegReady ? "ready" : "missing"), stems \(setup.stemsReady ? "ready" : "missing"), jobs: \(jobs.problem ?? "—"), \(library.tracks.count) tracks, \(library.tracks.filter { $0.light != nil }.count) analysed")
+        if let mp3 = library.tracks.first(where: { $0.id.lowercased().hasSuffix(".mp3") }) {
+            deck(.a).load(mp3)
+            while deck(.a).loading { try? await Task.sleep(for: .milliseconds(50)) }
+            log("MP3 without ffmpeg: \(deck(.a).loadError ?? "loaded (\(deck(.a).loadInfo))")")
+        }
+        if let hold { try? await Task.sleep(for: .seconds(hold)) }
+        let t0 = Date()
+        setup.installFFmpeg()
+        var seen = ""
+        while Date().timeIntervalSince(t0) < 180 {
+            try? await Task.sleep(for: .milliseconds(200))
+            if case .running(let what, let p) = setup.ffmpegJob, what != seen {
+                seen = what
+                log(String(format: "  %@ (%.0f %%)", what, (p ?? 0) * 100))
+            }
+            if case .failed(let why) = setup.ffmpegJob { log("FAILED: \(why)"); break }
+            if setup.ffmpegReady { break }
+        }
+        log(String(format: "ffmpeg %@ in %.1f s: %@ (%@)", setup.ffmpegReady ? "installed" : "NOT installed", Date().timeIntervalSince(t0),
+                   FFmpeg.path, setup.ffmpegSource ?? "—"))
+        let t1 = Date()
+        while Date().timeIntervalSince(t1) < 120, library.tracks.contains(where: { $0.light == nil }) { try? await Task.sleep(for: .seconds(1)) }
+        log(String(format: "analysed %d of %d in %.0f s; jobs: %@", library.tracks.filter { $0.light != nil }.count, library.tracks.count,
+                   Date().timeIntervalSince(t1), jobs.problem ?? "no problem"))
+        for t in library.tracks { log("  \(t.title): \(t.bpm.map { String(format: "%.1f BPM", $0) } ?? "—"), \(t.key ?? "—")") }
+        // PULSE_SELFTEST_STEMS=1 (with PULSE_STEMS_VENV): the stem separation installed from nothing, through the assistant
+        if ProcessInfo.processInfo.environment["PULSE_SELFTEST_STEMS"] != nil {
+            log("stems before: \(setup.stemsReady ? "ready" : "missing") (\(StemSeparator.venv.path))")
+            let t2 = Date()
+            setup.installStems()
+            var step = ""
+            while Date().timeIntervalSince(t2) < 600 {
+                try? await Task.sleep(for: .milliseconds(200))
+                if case .running(let what, let p) = setup.stemsJob, what != step {
+                    step = what
+                    log(String(format: "  %@ (%.0f %%)", what, (p ?? 0) * 100))
+                }
+                if case .failed(let why) = setup.stemsJob { log("FAILED: \(why)"); break }
+                if case .idle = setup.stemsJob, setup.stemsReady { break }
+            }
+            log(String(format: "stems %@ in %.0f s", setup.stemsReady ? "installed" : "NOT installed", Date().timeIntervalSince(t2)))
+        }
+        if let hold { try? await Task.sleep(for: .seconds(hold)) }
+        NSApp.terminate(nil)
+    }
+
     /// Developer check (PULSE_SELFTEST=ending): Night Fever → Get Down On It, a 16-bar vocal ride with "Mix now"
     /// 25 s before Night Fever ends (it used to outlive the track: the crossfader went back to the silent deck);
     /// the activity log's lines of the run are printed at the end
@@ -714,7 +777,7 @@ final class AppModel {
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.prompt = "Use This Folder"
-        panel.message = "Choose your music folder (the one holding .pulse)"
+        panel.message = "Choose the folder with your music (one subfolder per crate: House, Disco, 80s…)"
         guard panel.runModal() == .OK, let url = panel.url else { return nil }
         UserDefaults.standard.set(url.path, forKey: "musicFolder")
         return url

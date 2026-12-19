@@ -3,7 +3,8 @@
 # (the app and a shortcut to Applications, to drag it across). Usage: scripts/make-dmg.sh
 #
 # The app is signed with this Mac's own certificate, not an Apple Developer ID: on another Mac, macOS blocks
-# its first launch (System Settings ▸ Privacy & Security ▸ Open Anyway).
+# its first launch (System Settings ▸ Privacy & Security ▸ Open Anyway). The rest (ffmpeg, stem separation)
+# is installed by the app's setup assistant.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -22,14 +23,15 @@ Pulse — a DJ app for a local music library
 
 Install: drag Pulse onto Applications.
 
-Needs a Mac with Apple silicon (macOS 15 or later) and ffmpeg from Homebrew:
-    brew install ffmpeg
+First launch: macOS blocks it the first time (the app is not signed with an Apple Developer ID). Open it
+once, then System Settings ▸ Privacy & Security ▸ "Open Anyway".
 
-First launch on a Mac other than the one that built it: macOS blocks it (the app is not signed by an
-Apple Developer ID). Open it once, then System Settings ▸ Privacy & Security ▸ "Open Anyway".
+Then Pulse's setup assistant guides you: choose your music folder (one subfolder per crate), and it installs
+what it needs with one click each — the audio decoder (ffmpeg, 55 MB) and the stem separation (about
+450 MB, a few minutes). Everything goes into Pulse's own folder: no admin password, no Terminal.
+Pulse ▸ Setup Assistant… shows it again at any time.
 
-Music: File ▸ Choose Music Folder… (one folder per crate). New tracks are analysed in the background;
-stem separation needs a one-time setup (the SET UP STEMS button).
+Needs a Mac with Apple silicon, macOS 15 or later, and an internet connection for the setup.
 EOF
 
 rm -f "$DMG"

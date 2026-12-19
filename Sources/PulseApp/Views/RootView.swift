@@ -137,7 +137,7 @@ enum Keyboard {
 
     private static func handle(_ e: NSEvent, _ app: AppModel) -> Bool {
         if let responder = e.window?.firstResponder, responder is NSText { return false } // typing in a field
-        if e.window?.attachedSheet != nil { return false }
+        if e.window?.attachedSheet != nil || Setup.shared.shown { return false } // a panel over the decks
         let mods = e.modifierFlags.intersection([.command, .control, .option])
         guard mods.isEmpty else { return false }
         let a = app.deck(.a), b = app.deck(.b)

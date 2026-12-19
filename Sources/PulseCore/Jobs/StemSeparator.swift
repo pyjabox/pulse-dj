@@ -146,9 +146,18 @@ public final class StemSeparator: @unchecked Sendable {
         public var seconds: Double
     }
 
-    public static let python = FileManager.default.homeDirectoryForCurrentUser
-        .appendingPathComponent("Library/Application Support/Pulse/mlx/bin/python3")
-    public static var isInstalled: Bool { FileManager.default.isExecutableFile(atPath: python.path) }
+    /// The environment setup-stems.sh makes (PULSE_STEMS_VENV for tests, like the script)
+    public static let venv = ProcessInfo.processInfo.environment["PULSE_STEMS_VENV"].map { URL(fileURLWithPath: $0) }
+        ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Pulse/mlx")
+    public static let python = venv.appendingPathComponent("bin/python3")
+    /// Set up completely: the environment and demucs-mlx in it (a setup stopped halfway doesn't count)
+    public static var isInstalled: Bool {
+        let fm = FileManager.default
+        guard fm.isExecutableFile(atPath: python.path) else { return false }
+        let lib = venv.appendingPathComponent("lib")
+        let pythons = (try? fm.contentsOfDirectory(atPath: lib.path)) ?? []
+        return pythons.contains { fm.fileExists(atPath: lib.appendingPathComponent("\($0)/site-packages/demucs_mlx").path) }
+    }
 
     private let script: URL
     /// One separation at a time (held for its whole duration)

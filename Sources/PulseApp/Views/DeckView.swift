@@ -25,7 +25,12 @@ struct DeckView: View {
                     } else if let e = deck.loadError {
                         Text(e).font(Theme.ui(10)).foregroundStyle(Theme.deckB.color).lineLimit(2)
                     } else if deck.heavy == nil, deck.track?.light == nil {
-                        Text("Analysing… beat grid, key and waveform in a few seconds").font(Theme.ui(11, .semibold)).foregroundStyle(Theme.amber.color)
+                        if Setup.shared.ffmpegReady {
+                            Text("Analysing… beat grid, key and waveform in a few seconds").font(Theme.ui(11, .semibold)).foregroundStyle(Theme.amber.color)
+                        } else {
+                            Button("Not analysed: the audio decoder is missing · Set Up…") { app.jobs.openSetup() }
+                                .buttonStyle(.plain).font(Theme.ui(11, .semibold)).foregroundStyle(Theme.amber.color)
+                        }
                     }
                 }
             if app.decksCompact {
