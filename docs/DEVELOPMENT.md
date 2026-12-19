@@ -45,6 +45,7 @@ swift build -c release --product pulse-lab
 .build/release/pulse-lab plan-compare [--stats] [--mode club|party|songs] # planner proposals on real pairs
 .build/release/pulse-lab stems-check [relPath]      # stem separation of one track into a temp cache
 .build/release/pulse-lab play A B                   # audible: a synced stem hand-over through the default output
+.build/release/pulse-lab render-set <set.json> [--out f.mp3]   # a set replayed offline by the engine → MP3 + chapters + .txt / .cue
 ```
 
 `pulse-lab analyze-golden` and `pulse-lab golden` compare the analysis and the planner's reference rules

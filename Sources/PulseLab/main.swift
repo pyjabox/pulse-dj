@@ -15,6 +15,7 @@ import PulseDSP
 //   pulse-lab glide-check <relPathA> <relPathB>   offline: transition A → B, then B's glide back to its tempo
 //   pulse-lab stems-check [<relPath>]     MLX stems of one track into a temp cache, compared with the web app's
 //   pulse-lab plan-compare [--mode M]     the planner's proposals for real pairs, web rules vs Pulse's
+//   pulse-lab render-set <set.json> [--out f.mp3]   a set replayed offline by the engine, to MP3 + tracklist
 //   pulse-lab analyze-golden [--all | --only <s>] [--beats] [--e2e]   native analysis vs the cached web analyses
 
 let repoRoot = URL(fileURLWithPath: #filePath)
@@ -512,6 +513,7 @@ do {
     case "glide-check": try glideCheck()
     case "stems-check": try stemsCheck()
     case "plan-compare": try planCompare()
+    case "render-set": try renderSet()
     case "play": try play()
     default:
         print("commands: verify-cache | calibrate [--all] [--jobs N] | resample-check <relPath> | bench-engine [--seconds S] [--block N] [relA relB] | play <relA> <relB> [--seconds S]")
