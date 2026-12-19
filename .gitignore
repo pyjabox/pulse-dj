@@ -1,0 +1,8 @@
+.build/
+.swiftpm/
+*.xcodeproj/xcuserdata/
+.DS_Store
+build/
+# fetched by scripts/fetch-deps.sh
+Vendor/onnxruntime/lib/
+Vendor/beat-this/
