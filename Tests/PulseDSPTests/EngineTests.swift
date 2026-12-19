@@ -386,6 +386,29 @@ import PulseDSP
         #expect(m.crossfader > 0.99, "crossfader \(m.crossfader)")
     }
 
+    @Test func theCrossfaderShownFollowsTheTransition() {
+        for (style, stems) in [(Int32(PULSE_TX_STEM_BLEND), true), (Int32(PULSE_TX_EQ_SWAP), false)] {
+            let e = transitionPair(stems: stems)
+            defer { pulse_engine_destroy(e) }
+            var t = tx(style, start: 4, cue: 8, length: 8, swap: 4, stems: stems)
+            pulse_engine_transition_start(e, &t)
+            var m = PulseMasterStatus()
+            renderBars(e, until: -2, startBar: 4)
+            pulse_master_status(e, &m)
+            #expect(m.crossfaderAuto == 0 && m.crossfaderShown < -0.99)
+            renderBars(e, until: 4, startBar: 4)
+            pulse_master_status(e, &m)
+            #expect(m.crossfaderAuto == 1, "style \(style)")
+            #expect(m.crossfaderShown > -0.6 && m.crossfaderShown < 0.6, "style \(style): halfway shown at \(m.crossfaderShown)")
+            #expect(m.crossfaderSet < -0.99, "style \(style): the crossfader itself rests where the hand left it until the end")
+            if stems { #expect(m.crossfader < -0.99) } // stems mix: the crossfader doesn't move
+            renderBars(e, until: 10, startBar: 4)
+            pulse_master_status(e, &m)
+            #expect(transitionStatus(e).state == Int32(PULSE_TX_DONE))
+            #expect(m.crossfaderAuto == 0 && m.crossfaderShown > 0.99 && m.crossfaderSet > 0.99, "style \(style): ends at \(m.crossfaderShown) / \(m.crossfaderSet)")
+        }
+    }
+
     @Test func eqSwapTransitionRunsOnTheBeat() {
         let e = transitionPair()
         defer { pulse_engine_destroy(e) }

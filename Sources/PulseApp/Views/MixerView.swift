@@ -101,9 +101,11 @@ struct MixerView: View {
 
     private var crossfader: some View {
         VStack(spacing: 5) {
-            // follows the engine only while an auto fade moves it
-            TimelineView(.animation(minimumInterval: 1 / 30, paused: !app.autoFading)) { _ in
-                let shown = app.autoFading ? Double(app.engine.masterStatus().crossfader) : app.crossfaderShown
+            // follows the engine while it moves the crossfader (auto fade, transition: for a stem transition, its
+            // progress); else where the hand left it
+            TimelineView(.animation(minimumInterval: 1 / 30, paused: !(app.autoFading || app.mix.transitionActive))) { _ in
+                let m = app.engine.masterStatus()
+                let shown = m.crossfaderAuto == 1 ? Double(m.crossfaderShown) : app.crossfaderShown
                 HSlider(value: Binding(get: { shown }, set: { app.crossfader = $0 }), range: -1...1,
                         color: Theme.text, resetValue: 0, height: 26, capWidth: 22)
             }

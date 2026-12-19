@@ -227,8 +227,15 @@ typedef struct {
     float peakRight;
     /// Gain applied by the safety limiter (1 = idle)
     float limiterGain;
+    /// Crossfader as applied (smoothed; moved by an auto fade or an EQ / filter transition)
     float crossfader;
     int32_t autoFading;
+    /// Where the crossfader rests (the value it is set to; after a transition, where it left it)
+    float crossfaderSet;
+    /// Where to show it: as applied, or a stem transition's progress (both decks stay up, the stems mix)
+    float crossfaderShown;
+    /// 1 while the engine moves it (auto fade, transition): the display follows crossfaderShown
+    int32_t crossfaderAuto;
     uint64_t hostTime;
     /// Worst render time of the last second, as a fraction of the buffer duration
     float load;

@@ -210,7 +210,7 @@ final class MixController {
                           s.stems.0, s.stems.1, s.stems.2, s.stems.3, s.eq.0, s.eq.1, s.eq.2, s.eq.3)
         }
         return String(format: "bar %.2f/%.0f · ", st.bars, st.transition.lengthBars) + deck(app.deck(.a)) + " · " + deck(app.deck(.b))
-            + String(format: " · crossfader %+.2f", app.engine.masterStatus().crossfader)
+            + { m in String(format: " · crossfader %+.2f (shown %+.2f)", m.crossfader, m.crossfaderShown) }(app.engine.masterStatus())
     }
 
     private func logTransition(_ st: PulseTransitionStatus, from was: Int32) {

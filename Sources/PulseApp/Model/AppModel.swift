@@ -66,7 +66,7 @@ final class AppModel {
     func mirrorCrossfader(_ why: String) {
         let before = crossfader
         mirroringCrossfader = true
-        crossfader = Double(engine.masterStatus().crossfader)
+        crossfader = Double(engine.masterStatus().crossfaderSet) // where it rests (still gliding there, perhaps)
         mirroringCrossfader = false
         if abs(crossfader - before) > 0.005 { Activity.log("MIXER", String(format: "crossfader %+.2f → %+.2f (%@)", before, crossfader, why)) }
     }

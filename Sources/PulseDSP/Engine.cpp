@@ -1391,6 +1391,7 @@ struct PulseEngine {
     bool txStarted = false, txTaking = false;
     uint64_t txTokenO = 0, txTokenI = 0;
     int32_t txEndReason = PULSE_TX_END_NONE;
+    float xShown = 0; // a stem transition's progress, as a crossfader position
     uint32_t txEndsO = 0; // the outgoing deck's endings count when the transition was set
     SeqLock<PulseTransitionStatus> txStatus;
     // crossfader override: 0 none, 1 position (xAutoPos), 2 both decks rising to full level (xUnity)
@@ -1676,6 +1677,8 @@ struct PulseEngine {
             O.autoDry = 1 + (m.dryOut - 1) * tb;
             xMode = 2;
             xUnity = tb;
+            // the crossfader doesn't move: the transition's progress is shown on it instead
+            xShown = mix(crossfader.load(std::memory_order_relaxed), (tx.outgoing & 1) == 0 ? 2 * m.x - 1 : 1 - 2 * m.x);
         } else {
             O.autoEQ = I.autoEQ = true;
             O.autoStems = I.autoStems = false;
@@ -2016,6 +2019,9 @@ struct PulseEngine {
         ms.limiterGain = limiterGain;
         ms.crossfader = sXfade.value;
         ms.autoFading = autoFading ? 1 : 0;
+        ms.crossfaderSet = crossfader.load(std::memory_order_relaxed);
+        ms.crossfaderShown = xMode == 2 ? xShown : sXfade.value;
+        ms.crossfaderAuto = xMode != 0 || autoFading ? 1 : 0;
         ms.hostTime = hostTime;
         ms.load = loadShown;
         ms.previewPosition = previewShown;
