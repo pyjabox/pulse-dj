@@ -89,9 +89,20 @@ final class LibraryJobs {
     init(app: AppModel) {
         self.app = app
         analysis = NodeAnalysisRunner(musicRoot: app.musicRoot)
-        let script = Bundle.main.url(forResource: "pulse_stems", withExtension: "py")
-            ?? URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../tools/pulse_stems.py").standardizedFileURL
+        let script = Bundle.main.url(forResource: "pulse_stems", withExtension: "py") ?? Self.sourceFile("tools/pulse_stems.py")
         separator = StemSeparator(script: script)
+    }
+
+    /// A file of the source tree, for the bare binary run from .build (in the app, the bundled copy is used):
+    /// looked for in the folders above the executable
+    static func sourceFile(_ rel: String) -> URL {
+        var dir = (Bundle.main.executableURL ?? URL(fileURLWithPath: CommandLine.arguments[0])).resolvingSymlinksInPath().deletingLastPathComponent()
+        for _ in 0..<6 {
+            let f = dir.appendingPathComponent(rel)
+            if FileManager.default.fileExists(atPath: f.path) { return f }
+            dir.deleteLastPathComponent()
+        }
+        return URL(fileURLWithPath: rel)
     }
 
     func start() {
@@ -455,8 +466,7 @@ final class LibraryJobs {
     /// Installs the stem separation (scripts/setup-stems.sh: Python + demucs-mlx + the model, ≈ 450 MB)
     func setUpStems() {
         guard !settingUp else { return }
-        let script = Bundle.main.url(forResource: "setup-stems", withExtension: "sh")
-            ?? URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../scripts/setup-stems.sh").standardizedFileURL
+        let script = Bundle.main.url(forResource: "setup-stems", withExtension: "sh") ?? Self.sourceFile("scripts/setup-stems.sh")
         settingUp = true
         problem = "Setting up stem separation (one time, a few minutes)…"
         Task.detached { [weak self] in

@@ -14,6 +14,7 @@ scripts/fetch-deps.sh            # once: ONNX Runtime + the Beat This! model (bu
 scripts/install-app.sh --open    # builds and installs /Applications/Pulse.app (remembers the music folder)
 scripts/build-app.sh --open      # or: builds build/Pulse.app (release) and opens it in place
 scripts/setup-stems.sh           # once: stem separation for new tracks (Python 3.12 + demucs-mlx, ≈ 450 MB)
+scripts/make-dmg.sh              # a disk image to install it on a Mac: build/Pulse <version> (<build>).dmg
 ```
 
 The app finds `music/` by walking up from its own location, else the remembered folder (File ▸ Choose Music
