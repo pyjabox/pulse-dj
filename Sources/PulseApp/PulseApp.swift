@@ -32,6 +32,7 @@ struct PulseApp: App {
             }
             CommandGroup(replacing: .help) {
                 Button("Keyboard Shortcuts") { holder.app?.showShortcuts = true }
+                Button("Show Activity Log") { Activity.reveal() }
             }
         }
     }

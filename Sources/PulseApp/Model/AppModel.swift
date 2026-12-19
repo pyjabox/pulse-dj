@@ -54,6 +54,7 @@ final class AppModel {
         didSet {
             crossfaderShown = crossfader
             guard !mirroringCrossfader else { return }
+            Activity.change("crossfader", "MIXER", "crossfader", from: oldValue, to: crossfader)
             engine.setCrossfader(Float(crossfader))
             mixController?.userTouched(nil)
             for d in deckModels { d.checkPlayed() }
@@ -62,19 +63,37 @@ final class AppModel {
     @ObservationIgnored private var mirroringCrossfader = false
 
     /// The crossfader where the engine left it (after a transition)
-    func mirrorCrossfader() {
+    func mirrorCrossfader(_ why: String) {
+        let before = crossfader
         mirroringCrossfader = true
         crossfader = Double(engine.masterStatus().crossfader)
         mirroringCrossfader = false
+        if abs(crossfader - before) > 0.005 { Activity.log("MIXER", String(format: "crossfader %+.2f → %+.2f (%@)", before, crossfader, why)) }
     }
-    var curve: CrossfaderCurve = .smooth { didSet { engine.setCrossfaderCurve(curve) } }
-    var fadeSeconds: Double = 8
-    var masterVolume: Double = 1 { didSet { engine.setMaster(Float(masterVolume)) } }
+    var curve: CrossfaderCurve = .smooth {
+        didSet {
+            engine.setCrossfaderCurve(curve)
+            Activity.log("MIXER", "crossfader curve \(curve)")
+        }
+    }
+    var fadeSeconds: Double = 8 { didSet { Activity.log("MIXER", "auto fade length \(Int(fadeSeconds)) s") } }
+    var masterVolume: Double = 1 {
+        didSet {
+            engine.setMaster(Float(masterVolume))
+            Activity.change("master", "MIXER", "master volume", from: oldValue, to: masterVolume)
+        }
+    }
     var headphoneMix: Double = UserDefaults.standard.object(forKey: "audio.hpMix") as? Double ?? 0 {
-        didSet { applyHeadphones() }
+        didSet {
+            applyHeadphones()
+            Activity.change("hpMix", "MIXER", "headphones cue ↔ master", from: oldValue, to: headphoneMix)
+        }
     }
     var headphoneVolume: Double = UserDefaults.standard.object(forKey: "audio.hpVolume") as? Double ?? 0.85 {
-        didSet { applyHeadphones() }
+        didSet {
+            applyHeadphones()
+            Activity.change("hpVolume", "MIXER", "headphones volume", from: oldValue, to: headphoneVolume)
+        }
     }
     /// Scrolling waveform zoom (points per second)
     var zoom: Double = 96
@@ -107,6 +126,9 @@ final class AppModel {
     }
 
     func start() async {
+        let info = Bundle.main.infoDictionary
+        Activity.log("APP", "Pulse \(info?["CFBundleShortVersionString"] as? String ?? "dev") (\(info?["CFBundleVersion"] as? String ?? "-")) started · music \(musicRoot.path) · engine \(Int(engine.sampleRate)) Hz"
+                     + (selfTesting ? " · self-test \(ProcessInfo.processInfo.environment["PULSE_SELFTEST"] ?? "")" : ""))
         ticker = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
         }
@@ -130,6 +152,10 @@ final class AppModel {
         }
         if selftest == "preview" {
             await selfTestPreview()
+            return
+        }
+        if selftest == "ending" {
+            await selfTestEnding()
             return
         }
         if selftest == "listen" {
@@ -421,6 +447,50 @@ final class AppModel {
         engine.setHeadphones(mix: 0, volume: 0)
     }
 
+    /// Developer check (PULSE_SELFTEST=ending): Night Fever → Get Down On It, a 16-bar vocal ride with "Mix now"
+    /// 25 s before Night Fever ends (it used to outlive the track: the crossfader went back to the silent deck);
+    /// the activity log's lines of the run are printed at the end
+    private func selfTestEnding() async {
+        muteForSelfTest()
+        mix.persistSettings = false
+        func log(_ s: String) { FileHandle.standardError.write(("ending: " + s + "\n").data(using: .utf8)!) }
+        guard let nf = library.tracks.first(where: { $0.title == "Night Fever" }),
+              let gd = library.tracks.first(where: { $0.title == "Get Down On It" }) else { log("tracks missing"); NSApp.terminate(nil); return }
+        let a = deck(.a), b = deck(.b)
+        a.load(nf)
+        b.load(gd)
+        while a.loading || b.loading { try? await Task.sleep(for: .milliseconds(50)) }
+        for _ in 0..<100 where !(a.stemsReady && b.stemsReady) { try? await Task.sleep(for: .milliseconds(100)) }
+        crossfader = -1
+        a.seek(to: nf.duration - 27)
+        a.togglePlay()
+        try? await Task.sleep(for: .seconds(1))
+        guard let A = a.mixTrack, let B = b.mixTrack, let cue = B.barAt(42) else { log("no grids"); NSApp.terminate(nil); return }
+        mix.pick(TransitionRecipe(fromTrackID: A.id, toTrackID: B.id, startBarA: 0, cueBarB: Int(cue.rounded()), lengthBars: 16, swapBars: 8,
+                                  style: .vocalRide))
+        mix.mixNow()
+        log("mix now at \(Activity.time(a.clock().time)) of \(Activity.time(nf.duration)): \(mix.status)")
+        let t0 = Date()
+        var lastX = crossfaderShown
+        while Date().timeIntervalSince(t0) < 45 {
+            try? await Task.sleep(for: .milliseconds(250))
+            if abs(crossfaderShown - lastX) > 0.01 {
+                log(String(format: "%.1f s: crossfader %+.2f → %+.2f", Date().timeIntervalSince(t0), lastX, crossfaderShown))
+                lastX = crossfaderShown
+            }
+        }
+        let sb = engine.status(.b)
+        log(String(format: "after 45 s: deck 1 %@, deck 2 %@ at %@ ×%.4f %@, stems %.0f %.0f %.0f %.0f, crossfader %+.2f (engine %+.2f)",
+                   a.isPlaying ? "playing" : "stopped", b.isPlaying ? "playing" : "stopped", Activity.time(sb.position), sb.rate,
+                   sb.synced == 1 ? "synced" : "free", sb.stems.0, sb.stems.1, sb.stems.2, sb.stems.3, crossfaderShown, engine.masterStatus().crossfader))
+        Activity.flush()
+        if let text = try? String(contentsOf: Activity.currentFile, encoding: .utf8) {
+            log("activity log (\(Activity.currentFile.path)):")
+            for line in text.split(separator: "\n").suffix(60) { log("  " + line) }
+        }
+        NSApp.terminate(nil)
+    }
+
     /// Developer check (PULSE_SELFTEST=listen): quick listens in the (muted) headphones: the hook of one track,
     /// the intro of another, stopped; PULSE_SELFTEST_HOLD=<s>: deck 1 loaded and Up next's first track
     /// listened to, for a look at the buttons
@@ -545,6 +615,8 @@ final class AppModel {
     @ObservationIgnored private var sessionReady = false
 
     func shutdown() {
+        Activity.log("APP", "quit")
+        Activity.flush()
         if sessionReady && !selfTesting { session?.save(force: true) }
         mixRecorder?.stopNow()
         ticker?.invalidate()
@@ -585,6 +657,7 @@ final class AppModel {
     // MARK: mixer actions
 
     func autoFade(to d: DeckID) {
+        Activity.log("MIXER", "auto fade to deck \(d == .a ? 1 : 2) over \(Int(fadeSeconds)) s")
         engine.autoFade(to: d == .a ? -1 : 1, seconds: fadeSeconds)
         autoFading = true
     }

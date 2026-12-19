@@ -37,9 +37,10 @@ final class AudioRouter {
     private(set) var cueLatency: Double = 0
     private(set) var bufferFrames: UInt32 = 0
     private(set) var masterRateNote: String?
-    private(set) var masterError: String?
-    private(set) var cueError: String?
-    private(set) var notice: String?
+    private(set) var masterError: String? { didSet { if let e = masterError, e != oldValue { Activity.log("AUDIO", "main output: \(e)") } } }
+    private(set) var cueError: String? { didSet { if let e = cueError, e != oldValue { Activity.log("AUDIO", "headphones: \(e)") } } }
+    private(set) var notice: String? { didSet { if let n = notice, n != oldValue { Activity.log("AUDIO", n) } } }
+    @ObservationIgnored private var loggedRouting = ""
     private(set) var silentDevices: [AudioDeviceInfo] = []
 
     @ObservationIgnored private var master: AudioOutput?
@@ -223,6 +224,13 @@ final class AudioRouter {
         }
         applyPractice()
         checkLevels()
+        let routing = "main output \(master != nil ? masterDevice?.name ?? "?" : "none")"
+            + (master != nil ? String(format: " (%.0f Hz, %d frames)", engine.sampleRate, bufferFrames) : "")
+            + " · headphones \(cueActive ? (cueDevice?.name ?? "?") + (cueBridged ? " (other device)" : " (same device)") : "off")"
+        if routing != loggedRouting {
+            loggedRouting = routing
+            Activity.log("AUDIO", routing)
+        }
     }
 
     /// Headphones on another device (restarted only if that device / pair / buffer changed)

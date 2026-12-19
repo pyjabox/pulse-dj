@@ -44,6 +44,7 @@ final class HeadphoneListen {
     func start(_ t: LibraryTrack, part: Part = .hook) {
         app.mix.stopPreview()
         stop()
+        Activity.log("LISTEN", "\"\(t.title)\" from its \(part == .hook ? "hook" : "intro") (\(Activity.time(Self.extractStart(t, part: part))))")
         trackID = t.id
         self.part = part
         loading = true
@@ -86,6 +87,7 @@ final class HeadphoneListen {
     }
 
     func stop() {
+        if let id = trackID { Activity.log("LISTEN", "stopped \"\(app.library.track(id)?.title ?? id)\"") }
         task?.cancel()
         task = nil
         if trackID != nil && !loading { app.engine.playPreview(false) }
@@ -96,7 +98,10 @@ final class HeadphoneListen {
     /// Ends with its extract
     func tick() {
         guard trackID != nil, !loading, Date().timeIntervalSince(startedAt) > 0.5 else { return }
-        if app.engine.masterStatus().previewPlaying == 0 { trackID = nil }
+        if app.engine.masterStatus().previewPlaying == 0 {
+            Activity.log("LISTEN", "extract ended")
+            trackID = nil
+        }
     }
 
     /// The hook: the first peak (chorus, drop) unless it comes late, else the first main part after the intro,

@@ -381,6 +381,7 @@ struct Deck {
     bool synced = false;
     uint32_t syncGenSeen = 0;
     uint32_t jumps = 0; // heard-position discontinuities (seek, loop wrap)
+    uint32_t endings = 0; // times it stopped at the end of its track
     uint32_t seenSelfJumps = 0, seenMasterJumps = 0;
     double lastBm1 = NAN;
     double phi = 0, k = 1;
@@ -964,7 +965,10 @@ struct Deck {
         echoPrev = echoTarget;
         // loop wraps show up as a discontinuity of the heard position (seeks are counted above)
         if (std::isnan(seek) && std::fabs(pos - (posBefore + n * rate)) > 0.02 * sr) ++jumps;
-        if (pos >= double(T->frames)) playing.store(false, std::memory_order_relaxed);
+        if (pos >= double(T->frames)) {
+            if (playing.load(std::memory_order_relaxed)) ++endings;
+            playing.store(false, std::memory_order_relaxed);
+        }
         strip(L, R, n);
     }
 
@@ -1386,6 +1390,8 @@ struct PulseEngine {
     double txBars = 0, txTakeAt = 0;
     bool txStarted = false, txTaking = false;
     uint64_t txTokenO = 0, txTokenI = 0;
+    int32_t txEndReason = PULSE_TX_END_NONE;
+    uint32_t txEndsO = 0; // the outgoing deck's endings count when the transition was set
     SeqLock<PulseTransitionStatus> txStatus;
     // crossfader override: 0 none, 1 position (xAutoPos), 2 both decks rising to full level (xUnity)
     int xMode = 0;
@@ -1549,6 +1555,8 @@ struct PulseEngine {
                 if (txTaking) holdAutomation();
                 tx = t;
                 txState = PULSE_TX_ARMED;
+                txEndReason = PULSE_TX_END_NONE;
+                txEndsO = txOut().endings;
                 txStarted = txTaking = false;
                 xfTouched = false;
                 txBars = 0;
@@ -1564,6 +1572,7 @@ struct PulseEngine {
             if (txState == PULSE_TX_ARMED || txState == PULSE_TX_RUNNING) {
                 holdAutomation();
                 txState = PULSE_TX_CANCELLED;
+                txEndReason = PULSE_TX_END_CANCELLED;
             }
         }
         if (txState == PULSE_TX_ARMED || txState == PULSE_TX_RUNNING) runTransition(n);
@@ -1572,6 +1581,7 @@ struct PulseEngine {
         st.bars = txBars;
         st.serial = txSerial;
         st.transition = tx;
+        st.endReason = txEndReason;
         txStatus.write(st);
     }
 
@@ -1582,12 +1592,19 @@ struct PulseEngine {
         if (!gO || !gI || !tO || !tI || !gO->valid() || !gI->valid() || tO->token != txTokenO || tI->token != txTokenI) {
             holdAutomation(); // a deck changed track: the transition no longer applies
             txState = PULSE_TX_CANCELLED;
+            txEndReason = PULSE_TX_END_TRACK_CHANGED;
             return;
         }
         const double p = (gO->beatAt(O.pos / sampleRate) - gO->downbeat) / 4 - tx.startBarA;
         txBars = p;
         const bool oPlaying = O.playing.load(std::memory_order_relaxed);
         if (txState == PULSE_TX_ARMED) {
+            if (!oPlaying && O.endings != txEndsO) {
+                holdAutomation(); // its track ran out before the transition started
+                txState = PULSE_TX_CANCELLED;
+                txEndReason = PULSE_TX_END_OUTGOING_ENDED;
+                return;
+            }
             if (!oPlaying) return; // waits for the outgoing deck
             if (!txTaking && p >= -(tx.preBars + 1)) {
                 txTaking = true; // the mixer is taken over a bar ahead, blended in over 0.6 s
@@ -1620,8 +1637,16 @@ struct PulseEngine {
                 txState = PULSE_TX_RUNNING;
             }
         } else if (!oPlaying) {
+            if (O.endings != txEndsO) {
+                // its track ran out before the end of the transition: the incoming deck takes the air now (the
+                // mixer held where it was would leave it half muted, or the crossfader on the silent deck)
+                finishTransition();
+                txEndReason = PULSE_TX_END_OUTGOING_ENDED;
+                return;
+            }
             holdAutomation(); // the outgoing deck was stopped by hand
             txState = PULSE_TX_CANCELLED;
+            txEndReason = PULSE_TX_END_OUTGOING_STOPPED;
             return;
         }
         PulseMixPoint m;
@@ -1699,8 +1724,9 @@ struct PulseEngine {
         } else if (xMode == 1) {
             crossfader = xAutoPos;
         } else if (xMode == 2) {
-            // the crossfader cannot hold both decks at full level: the deck carrying more stems keeps the air
-            const bool inWins = stemSum[1] > stemSum[0];
+            // the crossfader cannot hold both decks at full level: the deck carrying more stems keeps the air (the
+            // incoming one if the outgoing deck has stopped)
+            const bool inWins = !O.playing.load(std::memory_order_relaxed) || stemSum[1] > stemSum[0];
             crossfader = ((tx.outgoing & 1) == 0) == inWins ? 1.0f : -1.0f;
         }
         xMode = 0;
@@ -1742,6 +1768,7 @@ struct PulseEngine {
             I.glideLen = std::clamp(dev * 100 * 30, 12.0, 60.0) * sampleRate;
         }
         txState = PULSE_TX_DONE;
+        txEndReason = PULSE_TX_END_FINISHED;
     }
 
     // ---- render ---------------------------------------------------------------------------------

@@ -87,6 +87,30 @@ import Testing
         #expect(TransitionCandidates.tempoJump(from: a, to: b, nowA: 30 * 2.4, playingBpm: 100, change: 0.187).count == 1) // web: the cut
     }
 
+    @Test func nothingRunsPastTheEndOfTheOutgoingTrack() {
+        // mix-out right at the end of the audio (the web app's rules allow 4 bars past it)
+        var a = track("a", style: "Disco", sections: [(0, .intro), (8, .main), (40, .outro)], outro: 40, bars: 64)
+        a.mix?.mixOutEnd = a.duration - 1
+        let b = track("b", style: "Funk & Soul", sections: [(0, .intro), (16, .main), (48, .peak)], outro: 80, bars: 96)
+        let end = TransitionCandidates.endBar(a)
+        for now in stride(from: 30.0, through: 54, by: 4) {
+            let list = TransitionCandidates.plan(from: a, to: b, nowA: now * bar, contentA: nil, contentB: nil, stems: true, max: 8,
+                                                 rules: .pulse(.auto))
+            let over = list.filter { r -> Bool in r.startBarA + r.barsOnOutgoing(stems: true) > end }
+            #expect(over.isEmpty, "from bar \(now): \(shape(over))")
+        }
+        let web = TransitionCandidates.plan(from: a, to: b, nowA: 44 * bar, contentA: nil, contentB: nil, stems: true, max: 8)
+        let webOver = web.contains { r -> Bool in r.startBarA + r.lengthBars > end }
+        #expect(webOver) // what happened: kept for the golden check, not used by the app
+    }
+
+    @Test func aTransitionStartedTooLateIsShortened() {
+        let r = TransitionRecipe(fromTrackID: "a", toTrackID: "b", startBarA: 87, cueBarB: 19, lengthBars: 16, swapBars: 8, style: .vocalRide)
+        let s = r.shortened(toEndBy: 94, stems: true) { _, L in L / 2 }
+        #expect(s?.lengthBars == 4 && s?.swapBars == 2)
+        #expect(r.shortened(toEndBy: 120, stems: true) { _, L in L / 2 } == nil) // it fits
+    }
+
     @Test func anEditedTransitionKeepsItsScoreAndWarnings() {
         guard var r = TransitionCandidates.plan(from: houseA, to: houseB, nowA: 100 * bar, contentA: nil, contentB: nil, stems: false,
                                                 rules: .pulse(.auto)).first else { Issue.record("no plan"); return }

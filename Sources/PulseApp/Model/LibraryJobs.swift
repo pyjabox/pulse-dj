@@ -80,8 +80,10 @@ final class LibraryJobs {
     @ObservationIgnored private let t0 = Date()
 
     private func log(_ s: @autoclosure () -> String) {
+        let line = s()
+        Activity.log("JOBS", line)
         guard logging else { return }
-        FileHandle.standardError.write(String(format: "[jobs %6.1fs] %@\n", Date().timeIntervalSince(t0), s()).data(using: .utf8)!)
+        FileHandle.standardError.write(String(format: "[jobs %6.1fs] %@\n", Date().timeIntervalSince(t0), line).data(using: .utf8)!)
     }
 
     init(app: AppModel) {

@@ -160,6 +160,7 @@ final class MidiController {
     private func handle(_ r: MidiInput.Received) -> MidiAction? {
         if let action = learning {
             guard let b = MidiBinding(learning: action, from: r.message, device: r.device) else { return nil }
+            Activity.log("MIDI", "learned: \(action.control.label) ← \(r.device)")
             for old in map.bindings where old.key == b.key || (!learnAdds && old.action == action) { ledOff(old.key) }
             map.bind(b, adding: learnAdds)
             takeover[b.key] = nil
@@ -179,6 +180,13 @@ final class MidiController {
 
     private func perform(_ c: MidiCommand, time: Double) {
         let a = c.action
+        let name = (a.deck.map { "deck \($0 + 1) " } ?? "") + a.control.label
+        switch c.event {
+        case .press: Activity.log("MIDI", "\(name) pressed")
+        case .value(let v): Activity.change("midi.\(name)", "MIDI", name, from: v, to: v) { String(format: "%.2f", $0) }
+        case .ticks(let t): Activity.add("midi.\(name)", "MIDI", name, Double(t)) { String(format: "%+.0f ticks", $0) }
+        case .release: break
+        }
         switch c.event {
         case .press: press(a)
         case .release: release(a)

@@ -40,9 +40,31 @@ final class DeckModel {
     private(set) var loopEnd: Double = 0
 
     // tempo
-    var tempoFader: Double = 0 { didSet { if !mirroring { applyTempo() } } }
-    var pitchRange: Double = 0.16 { didSet { if !mirroring { applyTempo() } } }
-    var keyLock = true { didSet { app.engine.setKeyLock(id, keyLock) } }
+    var tempoFader: Double = 0 {
+        didSet {
+            guard !mirroring else { return }
+            applyTempo()
+            Activity.change("\(logArea).tempo", logArea, "tempo", from: oldValue * pitchRange, to: tempoFader * pitchRange, format: Activity.percent)
+        }
+    }
+    var pitchRange: Double = 0.16 {
+        didSet {
+            guard !mirroring else { return }
+            applyTempo()
+            if pitchRange != oldValue { log(String(format: "pitch range ±%.0f %%", pitchRange * 100)) }
+        }
+    }
+    var keyLock = true {
+        didSet {
+            app.engine.setKeyLock(id, keyLock)
+            if keyLock != oldValue { log("key lock \(keyLock ? "on" : "off")") }
+        }
+    }
+
+    /// "DECK 1" / "DECK 2" in the activity log
+    var logArea: String { id == .a ? "DECK 1" : "DECK 2" }
+    func log(_ text: String) { Activity.log(logArea, text) }
+    private var at: String { "at " + Activity.time(clock().time) }
     private(set) var syncOn = false
 
     /// Mirrors of the engine state for views that don't animate (updated by AppModel's 10 Hz tick)
@@ -104,20 +126,42 @@ final class DeckModel {
     }
 
     // channel strip
-    var gainDb: Double = 0 { didSet { applyTrim() } }
+    var gainDb: Double = 0 {
+        didSet {
+            applyTrim()
+            Activity.change("\(logArea).gain", logArea, "gain", from: oldValue, to: gainDb) { String(format: "%+.1f dB", $0) }
+        }
+    }
     private(set) var autoGainDb: Double = 0
-    var eqHigh: Double = 0 { didSet { if !mirroring { applyEQ(); app.mix.userTouched(id) } } }
-    var eqMid: Double = 0 { didSet { if !mirroring { applyEQ(); app.mix.userTouched(id) } } }
-    var eqLow: Double = 0 { didSet { if !mirroring { applyEQ(); app.mix.userTouched(id) } } }
+    var eqHigh: Double = 0 { didSet { if !mirroring { applyEQ(); touched("EQ high", oldValue, eqHigh) } } }
+    var eqMid: Double = 0 { didSet { if !mirroring { applyEQ(); touched("EQ mid", oldValue, eqMid) } } }
+    var eqLow: Double = 0 { didSet { if !mirroring { applyEQ(); touched("EQ low", oldValue, eqLow) } } }
     var filter: Double = 0 {
         didSet {
             guard !mirroring else { return }
             app.engine.setFilter(id, Float(filter))
-            app.mix.userTouched(id)
+            touched("filter", oldValue, filter)
         }
     }
-    var volume: Double = 0.88 { didSet { app.engine.setFader(id, Float(volume)); checkPlayed() } }
-    var pfl = false { didSet { app.engine.setPFL(id, pfl) } }
+    var volume: Double = 0.88 {
+        didSet {
+            app.engine.setFader(id, Float(volume))
+            checkPlayed()
+            Activity.change("\(logArea).fader", logArea, "channel fader", from: oldValue, to: volume) { String(format: "%.2f", $0) }
+        }
+    }
+    var pfl = false {
+        didSet {
+            app.engine.setPFL(id, pfl)
+            if pfl != oldValue { log("headphone cue \(pfl ? "on" : "off")") }
+        }
+    }
+
+    /// A knob of this deck moved by hand: logged, and it hands a running transition's mixer back
+    private func touched(_ name: String, _ from: Double, _ to: Double) {
+        Activity.change("\(logArea).\(name)", logArea, name, from: from, to: to)
+        app.mix.userTouched(id)
+    }
     /// Live stem levels: drums, bass, other (melody), vocals
     private(set) var stemGains: [Double] = [1, 1, 1, 1]
 
@@ -182,6 +226,7 @@ final class DeckModel {
     // MARK: loading
 
     func load(_ t: LibraryTrack) {
+        log("load \"\(t.title)\" – \(t.artist) (\(t.folder), \(t.bpm.map { String(format: "%.1f BPM", $0) } ?? "no BPM"), \(t.key ?? "no key"))")
         // the track on air keeps its tempo: a playing deck synced to this one lets go, at its current speed
         let other = app.deck(id.other)
         if other.syncOn && other.playing { other.setSync(false) }
@@ -220,6 +265,7 @@ final class DeckModel {
                 guard let self, self.track?.id == t.id else { return }
                 self.loading = false
                 self.loadError = "\(error)"
+                self.log("load failed: \(error)")
                 return
             }
             let a = await analysis
@@ -230,6 +276,7 @@ final class DeckModel {
             self.applyAnalysis(t, a)
             self.loading = false
             self.loadInfo = String(format: "%.0f ms", Date().timeIntervalSince(started) * 1000)
+            self.log("loaded in \(self.loadInfo)\(a == nil ? " (not analysed yet)" : "")")
             self.engine.setKeyLock(deck, self.keyLock)
             self.computeContent(file: file, heavy: a?.heavy)
 
@@ -321,6 +368,7 @@ final class DeckModel {
     func togglePlay() {
         guard track != nil, !loading else { return }
         let playing = !isPlaying
+        log("\(playing ? "play" : "pause") \(at)")
         engine.setPlaying(id, playing)
         if playing { checkPlayed() }
     }
@@ -330,6 +378,7 @@ final class DeckModel {
     func cueDown() {
         guard track != nil, !loading else { return }
         let c = clock()
+        log("cue \(at)\(c.status.playing == 1 ? ": back to the cue point " + Activity.time(cuePoint) + ", stopped" : abs(c.time - cuePoint) < 0.15 ? ": preview while held" : ": cue point set")")
         if c.status.playing == 1 {
             engine.setPlaying(id, false)
             engine.seek(id, to: cuePoint)
@@ -358,10 +407,15 @@ final class DeckModel {
 
     func seek(to t: Double) {
         guard let track, !loading else { return }
-        engine.seek(id, to: min(max(0, t), max(0, track.duration - 0.05)))
+        let to = min(max(0, t), max(0, track.duration - 0.05))
+        Activity.change("\(logArea).seek", logArea, "seek", from: clock().time, to: to, format: Activity.time)
+        engine.seek(id, to: to)
     }
 
-    func nudge(_ seconds: Double) { engine.nudge(id, by: seconds) }
+    func nudge(_ seconds: Double) {
+        Activity.add("\(logArea).nudge", logArea, "nudge", seconds) { String(format: "%+.0f ms", $0 * 1000) }
+        engine.nudge(id, by: seconds)
+    }
 
     func setBend(_ delta: Double) { engine.setBend(id, delta) }
 
@@ -370,6 +424,7 @@ final class DeckModel {
     /// Jumps to a set hot cue (starting playback if stopped), or stores the current position
     func hotCue(_ i: Int) {
         guard let track, !loading else { return }
+        log(hotCues[i].map { "hot cue \(i + 1): jump to \(Activity.time($0)) from \(Activity.time(clock().time))" } ?? "hot cue \(i + 1) set \(at)")
         if let t = hotCues[i] {
             engine.seek(id, to: t)
             if !isPlaying {
@@ -385,6 +440,7 @@ final class DeckModel {
 
     func clearHotCue(_ i: Int) {
         guard let track else { return }
+        log("hot cue \(i + 1) cleared")
         hotCues[i] = nil
         app.edits.update(track.file) { $0.hotCues = self.hotCues }
         revision += 1
@@ -397,6 +453,7 @@ final class DeckModel {
         guard let track, let grid else { return }
         let size = beats ?? loopBeats
         if loopActive && (beats == nil || beats == loopBeats) {
+            log("loop off \(at)")
             loopActive = false
             engine.clearLoop(id)
             revision += 1
@@ -412,6 +469,7 @@ final class DeckModel {
         loopStart = start
         loopEnd = end
         loopActive = true
+        log("loop \(size < 1 ? "1/\(Int(1 / size))" : "\(Int(size))") beats \(Activity.time(start))–\(Activity.time(end))")
         engine.setLoop(id, start: start, end: end)
         revision += 1
     }
@@ -449,6 +507,7 @@ final class DeckModel {
     func setSync(_ on: Bool) {
         guard on != syncOn else { return }
         lastUserChange = Date()
+        log("sync \(on ? "on" : "off")\(on ? "" : " (keeps ×" + String(format: "%.4f", tempoRate) + ")")")
         if on {
             guard grid?.bpm != nil, app.deck(id.other).grid?.bpm != nil else { return }
             syncOn = true
@@ -468,6 +527,7 @@ final class DeckModel {
     /// The other deck took sync: this one is the master now
     fileprivate func syncDropped() {
         guard syncOn else { return }
+        log("sync off: the other deck took sync (keeps ×\(String(format: "%.4f", tempoRate)))")
         let rate = tempoRate
         syncOn = false
         let need = abs(rate - 1)
@@ -535,6 +595,7 @@ final class DeckModel {
                 e.beatMapCleared = true
             }
         }
+        log(String(format: "BPM %.2f → %.2f (grid edit%@)", grid?.bpm ?? 0, bpm, g.beatMap != nil ? ", beat map kept" : ""))
         commitGrid(g, track: track, change)
         app.library.setGrid(track.id, g)
     }
@@ -542,6 +603,7 @@ final class DeckModel {
     /// Moves every beat by deltaSec (◀ ▶ grid shift, 15 ms steps)
     func shiftGrid(_ deltaSec: Double) {
         guard let track, let g = grid else { return }
+        Activity.add("\(logArea).gridShift", logArea, "grid shifted", deltaSec) { String(format: "%+.0f ms", $0 * 1000) }
         let s = g.shifted(by: deltaSec)
         commitGrid(s, track: track) { e in
             e.beatOffset = s.beatOffset
@@ -576,6 +638,7 @@ final class DeckModel {
 
     /// Every stem back on (a cancelled stem transition leaves them where they were)
     func allStemsOn() {
+        log("all stems on")
         app.mix.userTouched(id)
         stemGains = [1, 1, 1, 1]
         engine.setStemGains(id, [1, 1, 1, 1])
@@ -584,6 +647,7 @@ final class DeckModel {
     func toggleStem(_ i: Int) {
         app.mix.userTouched(id)
         stemGains[i] = stemGains[i] > 0.5 ? 0 : 1
+        log("\(["drums", "bass", "melody", "vocals"][i]) \(stemGains[i] > 0.5 ? "on" : "off")")
         engine.setStemGains(id, stemGains.map(Float.init))
     }
 

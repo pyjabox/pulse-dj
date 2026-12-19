@@ -22,11 +22,17 @@ struct MixMarks: Equatable {
 final class MixController {
     @ObservationIgnored unowned let app: AppModel
 
-    var autoDJ = false { didSet { if persistSettings { UserDefaults.standard.set(autoDJ, forKey: "mix.autoDJ") } } }
+    var autoDJ = false {
+        didSet {
+            if persistSettings { UserDefaults.standard.set(autoDJ, forKey: "mix.autoDJ") }
+            if autoDJ != oldValue { Activity.log("MIX", "Auto-DJ \(autoDJ ? "on" : "off")") }
+        }
+    }
     /// How transitions are planned: from the styles, or the DJ's choice (club / party / whole songs)
     var mode: MixMode = MixMode(rawValue: UserDefaults.standard.string(forKey: "mix.mode") ?? "") ?? .auto {
         didSet {
             if persistSettings { UserDefaults.standard.set(mode.rawValue, forKey: "mix.mode") }
+            if mode != oldValue { Activity.log("MIX", "mode \(mode.label)") }
             invalidate()
         }
     }
@@ -49,7 +55,9 @@ final class MixController {
     private(set) var candidates: [TransitionRecipe] = []
     /// Edited by hand: wins over the planner until the tracks change
     private(set) var manual: TransitionRecipe?
-    private(set) var autoPick: TransitionRecipe?
+    private(set) var autoPick: TransitionRecipe? {
+        didSet { if let p = autoPick, !p.same(as: oldValue) { Activity.log("PLAN", "planner's choice: \(describe(p))") } }
+    }
     private(set) var suggestions: [SuggestedTrack] = []
     var suggestOffset = 0 { didSet { invalidate() } }
     private(set) var queue: QueueState = .empty
@@ -74,7 +82,7 @@ final class MixController {
     @ObservationIgnored private var previewStarted = Date.distantPast
     @ObservationIgnored private var previewKey = ""
     /// Last line of news ("Transition done", "Back to manual"…)
-    var status = ""
+    var status = "" { didSet { if !status.isEmpty && status != oldValue { Activity.log("MIX", status) } } }
 
     @ObservationIgnored private var lastSerial: UInt32 = 0
     @ObservationIgnored private var candidateKey = ""
@@ -148,21 +156,26 @@ final class MixController {
         if transitionActive {
             for d in app.decks { d.mirrorMixer() }
         }
+        if st.state == Int32(PULSE_TX_RUNNING), Date().timeIntervalSince(lastSnapshot) >= 1 {
+            lastSnapshot = Date()
+            Activity.log("TX", snapshot(st))
+        }
         guard st.serial == lastSerial, was != st.state else { return }
+        logTransition(st, from: was)
         if st.state == Int32(PULSE_TX_DONE) {
             for d in app.decks { d.mirrorMixer() }
-            app.mirrorCrossfader()
+            app.mirrorCrossfader("left by the transition")
             if let r = running {
                 app.library.markPlayed(r.toTrackID)
                 memory.log("played", r)
             }
-            status = "Transition done — \(incoming.track?.title ?? "")"
+            status = "Transition done — \(running.flatMap { app.library.track($0.toTrackID)?.title } ?? outgoing.track?.title ?? "")"
             running = nil
             manual = nil
             invalidate()
         } else if st.state == Int32(PULSE_TX_CANCELLED) {
             for d in app.decks { d.mirrorMixer() }
-            app.mirrorCrossfader()
+            app.mirrorCrossfader("left by the cancelled transition")
             if quietCancel { // re-planned for another next track: nothing for the DJ to take over
                 quietCancel = false
                 running = nil
@@ -182,7 +195,44 @@ final class MixController {
     func userTouched(_ deck: DeckID?) {
         guard transitionActive else { return }
         if txState == Int32(PULSE_TX_ARMED) { return } // nothing moves yet
+        Activity.log("TX", "a hand on \(deck.map { "deck \($0 == .a ? 1 : 2)'s controls" } ?? "the crossfader"): the mixer is handed back")
         app.engine.cancelTransition()
+    }
+
+    @ObservationIgnored private var lastSnapshot = Date.distantPast
+
+    /// Both decks and the mixer, one line (every second while a transition runs, and when it ends)
+    private func snapshot(_ st: PulseTransitionStatus) -> String {
+        func deck(_ d: DeckModel) -> String {
+            let s = app.engine.status(d.id)
+            return String(format: "%@ %@ ×%.4f%@ stems D%.1f B%.1f M%.1f V%.1f EQ %+.1f/%+.1f/%+.1f F%+.1f", d.id == .a ? "1" : "2",
+                          s.playing == 1 ? Activity.time(s.position) : "stopped", s.rate, s.synced == 1 ? " sync" : "",
+                          s.stems.0, s.stems.1, s.stems.2, s.stems.3, s.eq.0, s.eq.1, s.eq.2, s.eq.3)
+        }
+        return String(format: "bar %.2f/%.0f · ", st.bars, st.transition.lengthBars) + deck(app.deck(.a)) + " · " + deck(app.deck(.b))
+            + String(format: " · crossfader %+.2f", app.engine.masterStatus().crossfader)
+    }
+
+    private func logTransition(_ st: PulseTransitionStatus, from was: Int32) {
+        let reasons: [Int32: String] = [
+            Int32(PULSE_TX_END_FINISHED): "finished",
+            Int32(PULSE_TX_END_CANCELLED): "cancelled by the app (a hand on a control, Stop, or re-planned)",
+            Int32(PULSE_TX_END_OUTGOING_STOPPED): "the outgoing deck was stopped",
+            Int32(PULSE_TX_END_TRACK_CHANGED): "a deck changed track",
+            Int32(PULSE_TX_END_OUTGOING_ENDED): "the outgoing track ran out: the incoming one took the air",
+        ]
+        switch st.state {
+        case Int32(PULSE_TX_RUNNING):
+            let i = app.engine.status(st.transition.outgoing == 0 ? .b : .a)
+            Activity.log("TX", String(format: "running: deck %d in at %@, ×%.4f%@", st.transition.outgoing == 0 ? 2 : 1, Activity.time(i.position),
+                                      i.rate, i.synced == 1 ? " synced" : " at its own tempo"))
+        case Int32(PULSE_TX_DONE):
+            Activity.log("TX", "done: " + (reasons[st.endReason] ?? "finished") + " · " + snapshot(st))
+        case Int32(PULSE_TX_CANCELLED):
+            Activity.log("TX", "stopped: " + (reasons[st.endReason] ?? "cancelled") + " · " + snapshot(st))
+        default:
+            break
+        }
     }
 
     // MARK: planning
@@ -327,6 +377,7 @@ final class MixController {
     func place(_ ids: [String], at index: Int, undo: UndoManager? = nil) {
         let ids = ids.filter { app.library.track($0) != nil }
         guard !ids.isEmpty else { return }
+        Activity.log("UP NEXT", "\(titles(ids)) placed at row \(index + 1)")
         let before = snapshot()
         let shown = queue.entries.map(\.trackID)
         let pinned = Set(queue.entries.filter(\.pinned).map(\.trackID)).union(picks)
@@ -352,6 +403,7 @@ final class MixController {
     /// Out of Up next (and not suggested again this session); a removed bridge leaves that join alone
     func removeFromUpNext(_ ids: [String], undo: UndoManager? = nil) {
         guard !ids.isEmpty else { return }
+        Activity.log("UP NEXT", "removed \(titles(ids))")
         memory.log("skipped", nil, ["tracks": ids, "after": outgoing.track?.id ?? ""])
         let before = snapshot()
         let shown = queue.entries
@@ -398,7 +450,12 @@ final class MixController {
         return (after, before)
     }
 
+    private func titles(_ ids: [String]) -> String {
+        ids.map { "\"\(app.library.track($0)?.title ?? $0)\"" }.joined(separator: ", ")
+    }
+
     func clearPicks(undo: UndoManager? = nil) {
+        Activity.log("UP NEXT", "picks cleared")
         let before = snapshot()
         picks = []
         noBridge = []
@@ -461,6 +518,7 @@ final class MixController {
         manual = r
         memory.remember(r)
         memory.log("edited", r)
+        Activity.log("MIX", "edited: \(describe(r))")
     }
 
     /// Score, reasons and warnings of a recipe for the decks as they are (Pulse's rules)
@@ -468,6 +526,18 @@ final class MixController {
         guard let A = outgoing.mixTrack, let B = incoming.mixTrack, A.id == r.fromTrackID, B.id == r.toTrackID else { return r }
         return TransitionCandidates.rescore(r, from: A, to: B, nowA: outgoing.clock().time, contentA: outgoing.content,
                                             contentB: incoming.content, rules: rules)
+    }
+
+    /// "Vocal ride 1 → 2 · 3:12 → from 0:42 · 16 bars · swap 3:29 · synced · score 91 (Night Fever → Get Down On It)"
+    func describe(_ r: TransitionRecipe) -> String {
+        let lib = app.library
+        let names = "\(lib.track(r.fromTrackID)?.title ?? r.fromTrackID) → \(lib.track(r.toTrackID)?.title ?? r.toTrackID)"
+        var where_ = "start bar \(r.startBarA), cue bar \(r.cueBarB), \(r.lengthBars) bars, swap \(r.swapBars)"
+        if let A = lib.track(r.fromTrackID).map(lib.mixTrack), let B = lib.track(r.toTrackID).map(lib.mixTrack) {
+            where_ = TransitionCandidates.describe(r, A, B)
+        }
+        return "\(r.label ?? r.style.label) [\(r.style.rawValue)] · \(where_) · \(r.sync ? "synced" : r.overlapUnsynced ? "unsynced overlap" : "own tempo")"
+            + (r.score.map { " · score \($0)" } ?? "") + " (\(names))"
     }
 
     /// Swap point for a technique and length (on the phrase with Pulse's rules)
@@ -541,6 +611,7 @@ final class MixController {
         m.auto = false
         manual = m
         memory.log("picked", m)
+        Activity.log("MIX", "picked: \(describe(m))")
     }
 
     /// The planner decides again (the DJ's transition for this pair is forgotten)
@@ -549,6 +620,7 @@ final class MixController {
             memory.forget(from: m.fromTrackID, to: m.toTrackID)
             memory.log("back to auto", m)
         }
+        Activity.log("MIX", "back to the planner's choice")
         manual = nil
     }
 
@@ -575,12 +647,28 @@ final class MixController {
     }
 
     func cancel() {
+        Activity.log("TX", "Stop: back to manual")
         app.engine.cancelTransition()
     }
 
-    private func start(_ r: TransitionRecipe, how: String) {
+    private func start(_ recipe: TransitionRecipe, how: String) {
         let o = outgoing, i = incoming
-        guard o.track?.id == r.fromTrackID, i.track?.id == r.toTrackID, let B = i.mixTrack else { return }
+        guard o.track?.id == recipe.fromTrackID, i.track?.id == recipe.toTrackID, let B = i.mixTrack else { return }
+        var r = recipe
+        var note = ""
+        // it must end before the outgoing track does (Mix now late in the track, an old plan): shorter, else the
+        // engine hands over when the track runs out
+        if let A = o.mixTrack {
+            let end = TransitionCandidates.endBar(A), stems = r.style.isStem && stemsReady
+            if r.startBarA + r.barsOnOutgoing(stems: stems) > end {
+                if let s = r.shortened(toEndBy: end, stems: stems, swap: swapFor) {
+                    note = "\(r.lengthBars) bars don't fit before the end of \(o.track?.title ?? "the track"): \(s.lengthBars) bars"
+                    r = s
+                } else {
+                    note = "Runs past the end of \(o.track?.title ?? "the track"): the next track takes over when it ends"
+                }
+            }
+        }
         if o.syncOn { o.setSync(false) } // the outgoing deck leads, at its current speed
         let firstBarB = B.barAt(0).map { Int($0.rounded(.up)) } ?? 0
         let pre = Double(min(1, max(0, r.cueBarB - firstBarB)))
@@ -589,10 +677,14 @@ final class MixController {
                                 preBars: r.sync ? pre : 0, useStems: r.style.isStem && stemsReady ? 1 : 0, noSync: r.engineNoSync)
         running = r
         manual = r
+        // the engine numbers each transition it takes: this one is the next number. Read before starting it (read
+        // after, the audio thread may already have counted it, and its progress and end would go unnoticed)
+        lastSerial = app.engine.transitionStatus().serial &+ 1
         app.engine.startTransition(t)
         memory.log("armed", r, ["how": how, "autoDJ": autoDJ, "mode": mode.rawValue])
-        lastSerial = app.engine.transitionStatus().serial &+ 1
-        status = r.style.isStem && !stemsReady ? "\(r.style.label) without stems: its EQ version" : ""
+        Activity.log("TX", "armed (\(how)): deck \(o.id == .a ? 1 : 2) → \(i.id == .a ? 1 : 2) · \(describe(r))"
+                     + (r.style.isStem && !stemsReady ? " · without stems: its EQ version" : ""))
+        status = [r.style.isStem && !stemsReady ? "\(r.style.label) without stems: its EQ version" : "", note].filter { !$0.isEmpty }.joined(separator: " · ")
         busyUntil = Date().addingTimeInterval(0.6)
     }
 
@@ -611,6 +703,7 @@ final class MixController {
         guard let r = selected, !transitionActive else { return }
         stopPreview()
         app.listen.stop()
+        Activity.log("MIX", "preview in the headphones: \(describe(r))")
         let o = outgoing, i = incoming
         preview = .rendering
         previewKey = "\(r.fromTrackID)|\(r.toTrackID)"
@@ -633,6 +726,7 @@ final class MixController {
     }
 
     func stopPreview() {
+        if preview != .idle { Activity.log("MIX", "preview stopped") }
         previewTask?.cancel()
         previewTask = nil
         app.engine.playPreview(false)
@@ -682,6 +776,7 @@ final class MixController {
     /// (the planned technique and entry point kept). An armed transition is brought forward; the next
     /// track is loaded first when the free deck has none.
     func moveOn() {
+        Activity.log("MIX", "move on (next ⏭)")
         guard outgoing.playing else { return }
         if txState == Int32(PULSE_TX_RUNNING) {
             status = "Already moving on"

@@ -49,6 +49,7 @@ final class MixRecorder {
             writer = try RecordWriter(engine: app.engine, url: url)
         } catch {
             self.error = "Recording failed: \(error.localizedDescription)"
+            Activity.log("REC", self.error ?? "")
             return
         }
         self.url = url
@@ -58,12 +59,14 @@ final class MixRecorder {
         saved = nil
         startedAt = Date()
         recording = true
+        Activity.log("REC", "recording to \(url.lastPathComponent)")
         if let t = onAir() { log(t) }
     }
 
     func stop() {
         guard recording, let writer, let url else { return }
         recording = false
+        Activity.log("REC", "stopped: \(url.lastPathComponent)")
         let entries = tracklist
         self.writer = nil
         startedAt = nil

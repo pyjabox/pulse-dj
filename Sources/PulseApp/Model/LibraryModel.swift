@@ -256,11 +256,13 @@ final class LibraryModel {
     func markPlayed(_ id: String) {
         guard let i = index[id], !tracks[i].played else { return }
         tracks[i].played = true
+        Activity.log("LIBRARY", "played: \"\(tracks[i].title)\"")
     }
 
     /// Sets the played mark of `ids` (all tracks when nil); Edit ▸ Undo puts the previous marks back
     func setPlayed(_ played: Bool, _ ids: [String]? = nil, undo: UndoManager? = nil) {
         let targets = ids ?? tracks.map(\.id)
+        Activity.log("LIBRARY", ids == nil ? "played marks reset" : "\(ids!.count) track(s) marked \(played ? "played" : "not played")")
         let before = Set(tracks.filter(\.played).map(\.id))
         for id in targets { if let i = index[id], tracks[i].played != played { tracks[i].played = played } }
         registerPlayedUndo(undo, before: before, name: played ? "Mark as Played" : (ids == nil ? "Reset Played Tracks" : "Mark as Not Played"))

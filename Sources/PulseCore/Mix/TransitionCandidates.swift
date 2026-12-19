@@ -115,6 +115,25 @@ public struct TransitionRecipe: Sendable, Hashable, Codable {
         overlapUnsynced = try c.decodeIfPresent(Bool.self, forKey: .overlapUnsynced) ?? false
     }
 
+    /// Bars of the outgoing track the transition plays over from its start (stem techniques and echo-outs ring
+    /// one bar more)
+    public func barsOnOutgoing(stems: Bool) -> Int {
+        lengthBars + ((style.isStem && stems) || style == .echoOut ? 1 : 0)
+    }
+
+    /// Shortened (16 → 8 → 4 → 2 bars, the swap moved with it) to end before the outgoing track does (`endBar`,
+    /// its last whole bar); nil when it fits as it is, or nothing shorter does
+    public func shortened(toEndBy endBar: Int, stems: Bool, swap: (TransitionStyle, Int) -> Int) -> TransitionRecipe? {
+        guard startBarA + barsOnOutgoing(stems: stems) > endBar, style != .cut, style != .echoOut else { return nil }
+        for L in [16, 8, 4, 2] where L < lengthBars {
+            var r = self
+            r.lengthBars = L
+            r.swapBars = swap(style, L)
+            if startBarA + r.barsOnOutgoing(stems: stems) <= endBar { return r }
+        }
+        return nil
+    }
+
     /// Same transition (whatever the annotations)
     public func same(as o: TransitionRecipe?) -> Bool {
         guard let o else { return false }
@@ -225,6 +244,9 @@ public enum TransitionCandidates {
         mutating func add(_ v: Int) { if seen.insert(v).inserted { items.append(v) } }
     }
 
+    /// A track's last whole bar: its audio ends there
+    public static func endBar(_ t: MixTrack) -> Int { Int((t.barAt(t.duration - 0.3) ?? 0).rounded(.down)) }
+
     /// Where a track's phrases start: the 8-bar offset most of its sections agree on (0: from bar 0)
     public static func phraseOrigin(_ t: MixTrack) -> Int {
         var votes = [Int](repeating: 0, count: 8)
@@ -250,6 +272,8 @@ public enum TransitionCandidates {
         let aStarts, bStarts: [Int]
         // Pulse's rules
         let originA, originB: Int
+        /// The outgoing track's last whole bar (its audio ends there)
+        let endBarA: Int
         let family: StyleFamily
         let minTrust: Double
         let tempoGap: Double
@@ -275,6 +299,7 @@ public enum TransitionCandidates {
             sectionsB = TransitionCandidates.sectionStartsInBars(B)
             aStarts = aSections.map(\.bar)
             bStarts = sectionsB.map(\.bar)
+            endBarA = TransitionCandidates.endBar(A)
             originA = rules.improved ? TransitionCandidates.phraseOrigin(A) : 0
             originB = rules.improved ? TransitionCandidates.phraseOrigin(B) : 0
             switch rules.mode {
@@ -300,6 +325,8 @@ public enum TransitionCandidates {
         func barA(_ k: Int) -> BarContent? { c.barA(k) }
         func barB(_ k: Int) -> BarContent? { c.barB(k) }
         if sA + L > lastBarA + 4 || cB + L + 16 > lastBarB { return nil }
+        // Pulse's rules: never past the end of the outgoing track's audio (the web app's allow 4 bars past its mix-out)
+        if c.rules.improved && sA + L + (style.isStem || style == .echoOut ? 1 : 0) > c.endBarA { return nil }
         let s = swap ?? (c.rules.improved ? TransitionRecipe.phraseSwapBars(style, L) : TransitionRecipe.defaultSwapBars(style, L))
         var reasons: [(w: Double, t: String)] = []
         var warnings: [(w: Double, t: String)] = []
@@ -717,6 +744,7 @@ public enum TransitionCandidates {
         }
         let plain = make(cutBar - 1, cue, 1, 1, .cut, "Tempo jump · clean cut", "a cut on the phrase, the new track at its own tempo")
         guard rules.improved else { return [plain] }
+        let end = endBar(A)
         var out = [make(cutBar - 1, Swift.max(firstBarB, cue - 1), 3, 1, .echoOut, "Tempo jump · echo out",
                         "the last bar into the echo, the new track on the one at its own tempo")]
         // in on its first full section (drums playing)
@@ -730,6 +758,8 @@ public enum TransitionCandidates {
             r.overlapUnsynced = true
             out.append(r)
         }
+        // the ones that would run past the end of this track's audio are left out (the plain cut stays)
+        out = out.filter { $0.startBarA + $0.barsOnOutgoing(stems: false) <= end }
         out.append(plain)
         return out
     }

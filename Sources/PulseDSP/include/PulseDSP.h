@@ -171,6 +171,16 @@ void pulse_engine_transition_cancel(PulseEngine *engine);
 
 enum { PULSE_TX_IDLE = 0, PULSE_TX_ARMED = 1, PULSE_TX_RUNNING = 2, PULSE_TX_DONE = 3, PULSE_TX_CANCELLED = 4 };
 
+/// Why a transition ended
+enum {
+    PULSE_TX_END_NONE = 0,
+    PULSE_TX_END_FINISHED = 1,         // ran to its end
+    PULSE_TX_END_CANCELLED = 2,        // cancelled by the app (a hand on a control, stop)
+    PULSE_TX_END_OUTGOING_STOPPED = 3, // the outgoing deck was stopped
+    PULSE_TX_END_TRACK_CHANGED = 4,    // a deck changed track
+    PULSE_TX_END_OUTGOING_ENDED = 5,   // the outgoing track ran out: finished early, the incoming one on air
+};
+
 typedef struct {
     int32_t state;
     /// Bars since the start (negative while armed)
@@ -178,6 +188,8 @@ typedef struct {
     /// Counts transitions started (to tell a finished one from the next)
     uint32_t serial;
     PulseTransition transition;
+    /// PULSE_TX_END_* once done or cancelled
+    int32_t endReason;
 } PulseTransitionStatus;
 
 void pulse_transition_status(const PulseEngine *engine, PulseTransitionStatus *out);

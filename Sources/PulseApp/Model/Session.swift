@@ -90,6 +90,8 @@ final class SessionStore {
     func restore() async -> Bool {
         guard let s = load() else { return false }
         last = s
+        Activity.log("APP", "restoring the session saved \(s.savedAt.formatted(date: .abbreviated, time: .standard)) (the lines below until \"session restored\")")
+        defer { Activity.log("APP", "session restored") }
         let fresh = Date().timeIntervalSince(s.savedAt) < SessionState.freshFor
         if fresh {
             for id in s.played { app.library.markPlayed(id) }

@@ -54,7 +54,7 @@ swift build -c release
 .build/release/pulse-lab stems-check [relPath]   # MLX stems of one track into a temp cache, compared with the web app's
 .build/release/pulse-lab analyze-golden [--all] [--beats]   # native analysis vs the cached web analyses (265/265 byte-identical)
 
-swift test                                       # 66 tests: cache keys, beat grid, engine (exact playback, loops, sync, key lock, echo, headphone bridge, preview, recording, transitions…)
+swift test                                       # 69 tests: cache keys, beat grid, engine (exact playback, loops, sync, key lock, echo, headphone bridge, preview, recording, transitions…)
 ```
 
 ## Timeline rule
@@ -128,6 +128,11 @@ comes in on its cue bar at its own tempo, not synced. Loading a track never move
 synced to the deck being loaded lets go at its current speed, and a synced deck whose master stops keeps its
 speed. Sync re-pairs the beats when a live grid turns to half / double time (no doubling of the speed), and the
 local tempo ignores beat intervals more than 25 % off their neighbours (missed beats).
+
+A transition never outlives the outgoing track: the planner (Pulse's rules) keeps every proposal, echo tail
+included, before the end of its audio; Mix now / Arm shorten one that doesn't fit (16 → 8 → 4 → 2 bars); and
+if the track runs out anyway, the engine finishes the transition (the incoming deck on air with all its stems,
+out of sync) instead of holding the mixer where it was (`PULSE_SELFTEST=ending`).
 
 Move on (NEXT ⏭, N, or Now ⏭ on Up next): the next track comes in on the next 4-bar phrase in a blend of at
 most 8 bars (the planned technique and entry point kept); an armed transition is brought forward, and the next
@@ -224,6 +229,13 @@ transition runs). Picks are saved with the session. With nothing pinned, the pla
 (`pulse-lab golden`: 2 320 checks, 0 differences).
 
 ## Extras
+
+- Activity log (Help ▸ Show Activity Log): every action, one line each, in `~/Library/Logs/Pulse/Pulse <date>.log`
+  (14 days kept; also in Console.app): decks (load, play, cue, seeks, hot cues, loops, tempo, sync, grid edits,
+  gain / EQ / filter / fader, stems), mixer (crossfader, including where a transition leaves it), keys and MIDI
+  controls, Up next edits, the planner's choice, transitions (armed and how, running, done or stopped and why,
+  both decks and the mixer every second while one runs), listens, recordings, audio devices, background jobs.
+  Knobs and faders are written once they settle ("from → to"). Self-tests write to a temp folder.
 
 - Listen in the headphones (🎧 on Up next, Suggested and library rows; right-click ▸ Listen in Headphones): 30 s
   of the track from its hook (its first peak, else its first main part), ⌥-click from its intro, at the decks'

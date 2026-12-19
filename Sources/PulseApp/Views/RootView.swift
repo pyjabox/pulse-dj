@@ -122,7 +122,13 @@ struct ResizeHandle: View {
 enum Keyboard {
     static func install(_ app: AppModel) -> Any? {
         NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { event in
-            handle(event, app) ? nil : event
+            guard handle(event, app) else { return event }
+            if event.type == .keyDown && !event.isARepeat {
+                let shift = event.modifierFlags.contains(.shift) ? "⇧" : ""
+                let key = event.keyCode == 123 ? "←" : event.keyCode == 124 ? "→" : (event.charactersIgnoringModifiers ?? "?")
+                Activity.log("KEY", "\(shift)\(key)")
+            }
+            return nil
         }
     }
 

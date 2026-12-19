@@ -362,6 +362,30 @@ import PulseDSP
         PulseTransition(style: style, outgoing: 0, startBarA: start, cueBarB: cue, lengthBars: length, swapBars: swap, preBars: pre, useStems: stems ? 1 : 0, noSync: 0)
     }
 
+    @Test func whenTheOutgoingTrackRunsOutTheIncomingOneTakesTheAir() {
+        // a 16-bar vocal ride started 6.5 bars before the end of the outgoing track (it ran out before the swap):
+        // the incoming deck gets the air, all its stems, out of sync; not the crossfader on the silent deck
+        let e = transitionPair(stems: true)
+        defer { pulse_engine_destroy(e) }
+        let barSec = 4 * 60 / 124.0
+        pulse_deck_seek(e, 0, 0.1 + 38 * barSec)
+        _ = render(e, frames: 4800)
+        var t = tx(Int32(PULSE_TX_VOCAL_RIDE), start: 40, cue: 8, length: 16, swap: 8, stems: true)
+        t.preBars = 0
+        pulse_engine_transition_start(e, &t)
+        _ = render(e, frames: Int(12 * barSec * rate))
+        let st = transitionStatus(e)
+        #expect(st.state == Int32(PULSE_TX_DONE))
+        #expect(st.endReason == Int32(PULSE_TX_END_OUTGOING_ENDED))
+        let b = status(e, 1)
+        #expect(status(e, 0).playing == 0 && b.playing == 1)
+        #expect(b.synced == 0)
+        #expect(b.stems.0 == 1 && b.stems.1 == 1 && b.stems.2 == 1 && b.stems.3 == 1, "stems \(b.stems)")
+        var m = PulseMasterStatus()
+        pulse_master_status(e, &m)
+        #expect(m.crossfader > 0.99, "crossfader \(m.crossfader)")
+    }
+
     @Test func eqSwapTransitionRunsOnTheBeat() {
         let e = transitionPair()
         defer { pulse_engine_destroy(e) }
