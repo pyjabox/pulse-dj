@@ -2,8 +2,9 @@ import CryptoKit
 import Foundation
 import PulseCore
 
-/// What Pulse needs on a Mac, checked and installed for the user (the setup assistant). Everything goes into
-/// Pulse's own folder (~/Library/Application Support/Pulse): no admin password, no Terminal.
+/// What Pulse needs on a Mac, checked and installed for the user (the setup assistant), in the user's account
+/// only (~/Library/Application Support/Pulse; the separation model and a downloaded Python in their own user
+/// caches): no admin password, no Terminal.
 /// - ffmpeg / ffprobe (reading the music files): Homebrew's if installed, else downloaded (pinned release,
 ///   SHA-256 and the publisher's Developer ID signature checked)
 /// - stem separation (scripts/setup-stems.sh: Python 3.12 and demucs-mlx; nothing needed beforehand)

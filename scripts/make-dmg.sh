@@ -28,7 +28,7 @@ once, then System Settings ▸ Privacy & Security ▸ "Open Anyway".
 
 Then Pulse's setup assistant guides you: choose your music folder (one subfolder per crate), and it installs
 what it needs with one click each — the audio decoder (ffmpeg, 55 MB) and the stem separation (about
-450 MB, a few minutes). Everything goes into Pulse's own folder: no admin password, no Terminal.
+450 MB, a few minutes). Everything installs for your user account only: no admin password, no Terminal.
 Pulse ▸ Setup Assistant… shows it again at any time.
 
 Needs a Mac with Apple silicon, macOS 15 or later, and an internet connection for the setup.

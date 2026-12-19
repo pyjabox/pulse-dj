@@ -13,7 +13,7 @@ struct SetupView: View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(app == nil ? "Welcome to Pulse" : "Set up Pulse").font(Theme.ui(22, .heavy))
-                Text("A few things to get ready. Everything installs into Pulse's own folder: no admin password, no Terminal.")
+                Text("A few things to get ready, installed for your user account only: no admin password, no Terminal.")
                     .font(Theme.ui(12)).foregroundStyle(Theme.dim.color)
             }
             .padding(.bottom, 4)
