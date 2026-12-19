@@ -25,6 +25,7 @@
 | `scripts/make-signing-cert.sh` | Creates a local code-signing certificate, so macOS keeps its privacy answers (Documents access) across rebuilds |
 | `scripts/setup-stems.sh` | Stem separation environment (also run by the setup assistant); prints `STEP:` lines for the assistant |
 | `scripts/make-icon.swift` | Draws the app icon |
+| `scripts/make-banner.swift` | Draws the README banner (`Resources/Banner.png`) from the icon |
 
 The version is set in `scripts/build-app.sh` (`VERSION`); the build number is the build's date and time.
 

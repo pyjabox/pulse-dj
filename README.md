@@ -1,15 +1,9 @@
 <p align="center">
-  <img src="Resources/AppIcon.png" width="160" alt="Pulse logo">
-</p>
-
-<h1 align="center">Pulse</h1>
-
-<p align="center">
-  A DJ application for macOS that analyses your music library, plans beat-matched transitions and mixes them live.
+  <img src="Resources/Banner.png" width="100%" alt="Pulse — Analyse your library. Plan the transitions. Mix them live.">
 </p>
 
 <p align="center">
-  <a href="https://github.com/pyjabox/pulse-dj/releases/latest">Download</a> ·
+  <a href="https://github.com/pyjabox/pulse-dj/releases/latest"><b>Download</b></a> ·
   <a href="#features">Features</a> ·
   <a href="#installation">Installation</a> ·
   <a href="#building-from-source">Building from source</a>
