@@ -9,7 +9,7 @@ import PulseDSP
 ///
 /// The set file: { "title", "first": relPath, "firstDeck": 0|1, "firstPosition": s or null (its cue point),
 ///   "faders": [deck 1, deck 2], "keyLock", "curve", "transitions": [{ from, to, style, startBarA, cueBarB,
-///   lengthBars, swapBars, sync }], "endPosition": s on the last track }
+///   lengthBars, swapBars, sync }], "endPosition": s on the last track, or null if it played to its end }
 struct SetScript: Decodable {
     struct Transition: Decodable {
         var from: String
@@ -30,7 +30,8 @@ struct SetScript: Decodable {
     var keyLock: Bool
     var curve: String?
     var transitions: [Transition]
-    var endPosition: Double
+    /// Where the last track was stopped (nil: it played to its end)
+    var endPosition: Double?
 }
 
 @MainActor func renderSet() throws {
@@ -75,7 +76,11 @@ struct SetScript: Decodable {
     let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("pulse-set-\(UUID().uuidString).mp3")
     let enc = Process()
     enc.executableURL = URL(fileURLWithPath: FFmpeg.path)
+    // a look-ahead limiter at -1 dBFS for the file: the engine's (no look-ahead) lets the sharpest transients of a
+    // stem transition (both decks at full level) through by a few dB; it touches only those (no auto level, its
+    // delay compensated so the chapters stay in place)
     enc.arguments = ["-v", "error", "-nostdin", "-f", "f32le", "-ar", "48000", "-ac", "2", "-i", "pipe:0",
+                     "-af", "alimiter=limit=0.891:attack=2:release=60:level=false:latency=true",
                      "-c:a", "libmp3lame", "-b:a", "320k", tmp.path]
     let pipe = Pipe()
     enc.standardInput = pipe
@@ -152,8 +157,8 @@ struct SetScript: Decodable {
                      onAir.rawValue + 1, s.position, s.rate))
     }
 
-    // where the set stopped
-    while engine.status(onAir).position < script.endPosition && engine.status(onAir).playing == 1 { block() }
+    // where the set stopped (or the last track's end)
+    while engine.status(onAir).position < (script.endPosition ?? .infinity) && engine.status(onAir).playing == 1 { block() }
     engine.setPlaying(onAir, false)
     for _ in 0..<Int(0.5 * rate) / blockFrames { block() }
     flush()
